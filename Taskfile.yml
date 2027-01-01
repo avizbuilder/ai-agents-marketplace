@@ -45,7 +45,7 @@ tasks:
     cmds:
       - "{{.UV_BIN}} run agents-marketplace generate"
 
-  claude:
+  render-claude-plugin:
     desc: Re-render local agent files, including .claude/ that Claude Code loads as the `aviz` plugin.
     cmds:
       - "{{.UV_BIN}} run agents-marketplace sync --all --force"
