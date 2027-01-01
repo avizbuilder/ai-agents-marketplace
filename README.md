@@ -337,13 +337,13 @@ you approve — opens a GitHub pull request or GitLab merge request on that repo
 so Claude Code loads skills, commands and sub-agents straight from your checkout:
 
 ```bash
-task claude
+task render-claude-plugin
 claude plugin marketplace add /path/to/ai-agents-marketplace
 claude plugin install aviz@avizbuilder
 ln -s /path/to/ai-agents-marketplace/.claude/rules ~/.claude/rules
 ```
 
-Plugins cannot carry rules, hence the symlink. After editing an artifact, run `task claude`
+Plugins cannot carry rules, hence the symlink. After editing an artifact, run `task render-claude-plugin`
 and start a new session. Rules with `globs` load only for matching files, unless `alwaysApply` is true.
 
 ---

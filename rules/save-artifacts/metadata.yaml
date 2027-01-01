@@ -1,0 +1,8 @@
+name: Save Artifacts
+description: Where and how to save a new or changed rule, skill, command or sub-agent — always in the marketplace checkout
+tags: [agent-behavior, authoring]
+author: aviz92
+version: 1.0.0
+origin: https://github.com/avizbuilder/ai-agents-marketplace
+globs: []
+alwaysApply: true
