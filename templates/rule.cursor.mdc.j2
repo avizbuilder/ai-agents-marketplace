@@ -1,9 +1,9 @@
 ---
-description: "{{ item.description }}"
+description: {{ item.description | quoted }}
 version: {{ item.version }}
 {% if item.origin %}origin: {{ item.origin }}
 {% endif %}{% if item.globs %}
-globs: {{ item.globs | tojson }}
+globs: {{ item.globs | join(', ') }}
 {% endif %}
 alwaysApply: {{ item.always_apply | lower }}
 ---

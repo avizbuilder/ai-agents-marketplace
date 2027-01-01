@@ -1,7 +1,9 @@
 ---
 name: {{ item.id }}
-description: "{{ item.description }}"
+description: {{ item.description | quoted }}
 model: {{ model }}
+{% if item.tools %}tools: {{ item.tools }}
+{% endif %}
 version: {{ item.version }}
 {% if item.origin %}origin: {{ item.origin }}
 {% endif %}

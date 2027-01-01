@@ -14,7 +14,8 @@ via their own install script.
   `model_strength` (`strong`/`regular`/`weak`) that's resolved to the right concrete model
   name per agent (e.g. Claude → `opus`/`sonnet`/`haiku`, Cursor → `claude-opus-4.5`/...).
 - **External plugins** are third-party artifacts with their own install command — the CLI
-  just tracks and (with confirmation) runs it.
+  just tracks and runs it. `sync` asks before running each one; `sync --all` runs them without
+  asking.
 
 
 ## 🎬 Demo
@@ -274,7 +275,7 @@ version: 1.0.0
 Instructions the slash command runs...
 ```
 
-Installed as `.claude/commands/<id>.md`, `.cursor/commands/<id>.md`, `.gemini/commands/<id>.md`, and `.github/prompts/<id>.prompt.md` (Copilot). No Codex CLI target.
+Installed as `.claude/commands/<id>.md`, `.cursor/commands/<id>.md`, `.gemini/commands/<id>.toml`, and `.github/prompts/<id>.prompt.md` (Copilot). No Codex CLI target.
 
 **Sub-Agent**
 
@@ -293,7 +294,7 @@ model_strength: strong   # strong | regular | weak — resolved to a concrete mo
 System prompt for the sub-agent...
 ```
 
-Installed as `.claude/agents/<id>.md`, `.cursor/agents/<id>.md`, `.gemini/agents/<id>.md`, `.codex/agents/<id>.md`, and `.github/agents/<id>.agent.md` (Copilot). `model_strength` is resolved to each agent's actual model name at render time (e.g. `strong` → Claude `opus`, Cursor `claude-opus-4.5`, Copilot `gpt-5`).
+Installed as `.claude/agents/<id>.md`, `.cursor/agents/<id>.md`, `.gemini/agents/<id>.md`, `.codex/agents/<id>.toml`, and `.github/agents/<id>.agent.md` (Copilot). `model_strength` is resolved to each agent's actual model name at render time (e.g. `strong` → Claude `opus`, Cursor `claude-opus-4.5`, Copilot `gpt-5`).
 
 **External Plugin**
 
@@ -363,8 +364,10 @@ uvx --from git+https://github.com/<your-username>/ai-agents-marketplace agents-m
 uvx --from git+https://github.com/<your-username>/ai-agents-marketplace agents-marketplace validate
 ```
 
-`validate` checks every authored artifact in the catalog (missing `metadata.yaml`, missing body
-file, malformed fields) and exits non-zero on any error — no installs. Run it against your local
+`validate` checks every authored artifact in the catalog — no installs. Errors (an empty catalog,
+missing `metadata.yaml`, missing body file, malformed fields) exit non-zero. Warnings (missing
+recommended fields, `metadata.yaml` fields the CLI does not know and therefore ignores, a body file
+that starts with its own frontmatter) are only reported. Run it against your local
 edits with `uv run agents-marketplace validate` (or `uvx --from /path/to/ai-agents-marketplace
 agents-marketplace validate`) before pushing new or edited artifacts — the `git+https://...` form
 validates the last-pushed commit, not your working tree.
@@ -384,10 +387,10 @@ validates the last-pushed commit, not your working tree.
 | Command | `.claude/commands/` | `<id>.md` | Claude Code |
 | Command | `.cursor/commands/` | `<id>.md` | Cursor |
 | Command | `.github/prompts/` | `<id>.prompt.md` | GitHub Copilot |
-| Command | `.gemini/commands/` | `<id>.md` | Gemini CLI |
+| Command | `.gemini/commands/` | `<id>.toml` | Gemini CLI |
 | Sub-Agent | `.claude/agents/` | `<id>.md` | Claude Code |
 | Sub-Agent | `.cursor/agents/` | `<id>.md` | Cursor |
 | Sub-Agent | `.github/agents/` | `<id>.agent.md` | GitHub Copilot |
-| Sub-Agent | `.codex/agents/` | `<id>.md` | Codex CLI |
+| Sub-Agent | `.codex/agents/` | `<id>.toml` | Codex CLI |
 | Sub-Agent | `.gemini/agents/` | `<id>.md` | Gemini CLI |
 | External Plugin | *(third-party, per plugin)* | *(defined by `install`)* | Any (self-installed) |

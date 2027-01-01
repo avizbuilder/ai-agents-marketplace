@@ -1,15 +1,20 @@
 """Tests for marketplace.installer — rendering and writing artifacts into a project."""
 
+import tomllib
+from collections.abc import Callable
 from io import StringIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from rich.console import Console
 
+from marketplace.cli.status import get_installed_subagent_versions_by_target
 from marketplace.cli.sync.render import print_results
 from marketplace.installer import (
     InstallResult,
     command_targets,
+    install_external_plugin,
     install_rules_to_target,
     install_skills_to_target,
     install_to_target,
@@ -17,7 +22,17 @@ from marketplace.installer import (
     subagent_targets,
     targets,
 )
-from marketplace.kind_catalog.models import CatalogItem, Command, Rule, Skill, Subagent
+from marketplace.installer.handlers.plugins import install_plugin
+from marketplace.installer.handlers.skills import install_skill
+from marketplace.installer.handlers.subagents import install_subagent
+from marketplace.kind_catalog.models import (
+    CatalogItem,
+    Command,
+    ExternalPlugin,
+    Rule,
+    Skill,
+    Subagent,
+)
 
 TARGETS = targets()
 RULE_TARGETS = rule_targets()
@@ -156,7 +171,7 @@ class TestInstallRulesToTarget:
     ) -> None:
         install_rules_to_target("cursor", [sample_rule], project_dir)
         text = (project_dir / ".cursor/rules/sample-rule.mdc").read_text()
-        assert 'globs: ["src/**/*.py"]' in text, f"globs missing:\n{text}"
+        assert "globs: src/**/*.py\n" in text, f"globs missing:\n{text}"
         assert "alwaysApply: true" in text, f"alwaysApply missing:\n{text}"
 
     def test_install_rules_to_target_cursor_without_globs_omits_globs_line(
@@ -206,11 +221,11 @@ class TestInstallSubagentToTarget:
         "claude": "haiku",
         "cursor": "claude-haiku-4.5",
         "copilot": "o4-mini",
-        "gemini": "gemini-3-flash-lite",
-        "codex": "gpt-5.1-codex-mini",
+        "gemini": "flash-lite",
+        "codex": "gpt-6-luna",
     }
 
-    @pytest.mark.parametrize("target_id", sorted(SUBAGENT_TARGETS))
+    @pytest.mark.parametrize("target_id", sorted(set(SUBAGENT_TARGETS) - {"codex"}))
     def test_install_subagent_to_target_writes_native_file_with_name_and_model(
         self, project_dir: Path, sample_subagent: Subagent, target_id: str
     ) -> None:
@@ -232,6 +247,51 @@ class TestInstallSubagentToTarget:
         assert (
             project_dir / ".claude/agents/sample-subagent.md"
         ).is_file(), "Subagent must install under .claude/agents"
+
+    @pytest.mark.parametrize(
+        ("tools", "expected_lines"),
+        [("Read, Grep", ["tools: Read, Grep"]), ("", [])],
+    )
+    def test_install_subagent_to_target_claude_writes_tools_only_when_set(
+        self, project_dir: Path, sample_subagent: Subagent, tools: str, expected_lines: list[str]
+    ) -> None:
+        sample_subagent.tools = tools
+        install_to_target("claude", [sample_subagent], project_dir)
+        text = (project_dir / ".claude/agents/sample-subagent.md").read_text()
+        actual = [line for line in text.splitlines() if line.startswith("tools:")]
+        assert actual == expected_lines, f"Wrong tools frontmatter:\n{text}"
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "# Sample body\n",
+            'Say "hi", run `\\d+\\n` — עברית 🤖\n',
+            'Docstring: """quoted""" and """"four""""\n',
+            'Ends with a quote "',
+        ],
+    )
+    def test_install_subagent_to_target_codex_writes_valid_toml(
+        self, project_dir: Path, sample_subagent: Subagent, content: str
+    ) -> None:
+        sample_subagent.content = content
+        sample_subagent.description = 'Uses "quotes" and \\ backslashes 🤖'
+        install_to_target("codex", [sample_subagent], project_dir)
+        text = (project_dir / ".codex/agents/sample-subagent.toml").read_text(encoding="utf-8")
+        assert tomllib.loads(text) == {
+            "name": "sample-subagent",
+            "description": sample_subagent.description,
+            "model": self._EXPECTED_WEAK_MODEL["codex"],
+            "developer_instructions": content,
+        }, f"Wrong Codex agent file:\n{text}"
+
+    def test_install_subagent_to_target_codex_version_is_detected(
+        self, project_dir: Path, sample_subagent: Subagent
+    ) -> None:
+        install_to_target("codex", [sample_subagent], project_dir)
+        versions = get_installed_subagent_versions_by_target(
+            sample_subagent.id, SUBAGENT_TARGETS, project_dir
+        )
+        assert versions == {"codex": "1.0.0"}, f"Installed version not detected: {versions}"
 
     def test_install_subagent_to_target_copilot_writes_dot_github_agents(
         self, project_dir: Path, sample_subagent: Subagent
@@ -289,6 +349,50 @@ class TestReferenceInjection:
         assert (
             len(result.files_written) == 1
         ), f"{target_id} must write only the rule file, got {result.files_written}"
+
+
+class TestInstallExternalPlugin:
+    @pytest.mark.parametrize(("returncode", "success"), [(0, True), (1, False), (127, False)])
+    def test_install_external_plugin_success_follows_exit_code(
+        self, request: pytest.FixtureRequest, shell: SimpleNamespace, returncode: int, success: bool
+    ) -> None:
+        plugin = request.getfixturevalue("sample_external_plugin")
+        shell.returncode = returncode
+        result = install_external_plugin(plugin)
+        assert shell.commands == [plugin.install], f"Ran {shell.commands}"
+        assert result.success is success, f"Exit {returncode}: got success={result.success}"
+
+    def test_install_external_plugin_launch_error_is_reported_as_failure(
+        self, shell: SimpleNamespace, sample_external_plugin: ExternalPlugin
+    ) -> None:
+        shell.error = OSError("no shell")
+        result = install_external_plugin(sample_external_plugin)
+        assert not result.success, "A command that could not start must not count as success"
+        assert result.output == "no shell", f"Reason lost: {result.output!r}"
+
+
+class TestInstallDispatch:
+    def test_install_to_target_external_plugin_is_never_installed_per_agent(
+        self, project_dir: Path, sample_external_plugin: ExternalPlugin
+    ) -> None:
+        results = install_to_target("claude", [sample_external_plugin], project_dir)
+        assert not results, f"External plugins have their own flow, got {results}"
+
+    def test_install_subagent_wrong_item_type_raises_type_error(
+        self, project_dir: Path, sample_skill: CatalogItem
+    ) -> None:
+        with pytest.raises(TypeError, match="Expected a Subagent, got Skill"):
+            install_subagent("claude", [sample_skill], project_dir)
+
+    @pytest.mark.parametrize("installer", [install_skill, install_plugin])
+    def test_install_kind_without_template_raises_value_error(
+        self,
+        project_dir: Path,
+        sample_rule: CatalogItem,
+        installer: Callable[[str, list[CatalogItem], Path], InstallResult],
+    ) -> None:
+        with pytest.raises(ValueError, match="missing output_file or template"):
+            installer("claude", [sample_rule], project_dir)
 
 
 class TestTargetRegistries:
